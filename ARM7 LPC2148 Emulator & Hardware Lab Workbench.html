@@ -1,0 +1,1995 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ARM7 LPC2148 Emulator & Hardware Peripheral Lab</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            eda: {
+              bg: '#090d16',
+              panel: '#111827',
+              card: '#151e30',
+              border: '#23304a',
+              accent: '#06b6d4',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      background-color: #090d16;
+      color: #e2e8f0;
+      font-family: 'Inter', sans-serif;
+    }
+    /* Custom subtle scrollbars for EDA look */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0d1321; }
+    ::-webkit-scrollbar-thumb { background: #2a3a58; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #3b5078; }
+
+    /* LED glow */
+    .led-on {
+      background: radial-gradient(circle at 35% 35%, #ff9b9b, #ef4444 55%, #991b1b 100%);
+      box-shadow: 0 0 12px #ef4444, 0 0 22px rgba(239, 68, 68, 0.55);
+      border-color: #fca5a5;
+    }
+    .led-off {
+      background: radial-gradient(circle at 35% 35%, #374151, #1f2937 60%, #111827 100%);
+      border-color: #374151;
+    }
+    .coil-on {
+      background: radial-gradient(circle at 35% 35%, #67e8f9, #06b6d4 60%, #0e7490 100%);
+      box-shadow: 0 0 10px #06b6d4;
+    }
+    .coil-off {
+      background: #1e293b;
+    }
+
+    /* 16x2 LCD Realistic Backlight */
+    .lcd-screen {
+      background: linear-gradient(180deg, #7fb82d 0%, #6fa623 100%);
+      box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.55), 0 0 12px rgba(127, 184, 45, 0.2);
+      color: #132207;
+      text-shadow: 0 1px 0 rgba(255, 255, 255, 0.15);
+      letter-spacing: 0.12em;
+    }
+
+    /* 7-Segment SVG states */
+    .seg-on {
+      fill: #ef4444;
+      filter: drop-shadow(0 0 5px rgba(239, 68, 68, 0.85));
+    }
+    .seg-off {
+      fill: #241820;
+    }
+
+    /* Active PC line highlight in code viewer */
+    .pc-line {
+      background-color: rgba(6, 182, 212, 0.22);
+      border-left: 3px solid #06b6d4;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col selection:bg-cyan-500/30">
+
+  <!-- Top Navigation / Workbench Header -->
+  <header class="sticky top-0 z-30 bg-eda-panel/95 backdrop-blur border-b border-eda-border px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 rounded-lg bg-gradient-to-br from-cyan-500 to-blue-700 flex items-center justify-center shadow-lg shadow-cyan-500/20 border border-cyan-400/30">
+        <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <rect x="4" y="4" width="16" height="16" rx="2" />
+          <rect x="9" y="9" width="6" height="6" />
+          <path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3" />
+        </svg>
+      </div>
+      <div>
+        <h1 class="text-sm sm:text-base font-bold tracking-tight text-white flex items-center gap-2">
+          ARM7TDMI-S <span class="text-cyan-400 font-mono text-xs px-1.5 py-0.5 rounded bg-cyan-950/80 border border-cyan-500/30">LPC2148</span>
+        </h1>
+        <p class="text-[11px] text-slate-400 hidden sm:block">Microcontroller Emulator &amp; 9-Peripheral Hardware Lab Workbench</p>
+      </div>
+    </div>
+
+    <!-- Preset Selector & Pinout Modal Button -->
+    <div class="flex flex-wrap items-center gap-2">
+      <div class="flex items-center gap-1.5">
+        <label for="presetSelect" class="text-xs text-slate-400 hidden md:inline">Lab Preset:</label>
+        <select id="presetSelect" class="bg-eda-card border border-eda-border text-xs sm:text-sm text-slate-100 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-cyan-500 cursor-pointer">
+          <option value="led_chaser">1. LED Chaser &amp; Counter</option>
+          <option value="seven_seg">2. 7-Segment Counter (0–9)</option>
+          <option value="lcd_hello">3. 16x2 LCD ("ARM7 LPC2148")</option>
+          <option value="stepper_full">4. Stepper Motor (Full-Step)</option>
+          <option value="dc_motor">5. DC Motor (CW / Stop / CCW)</option>
+          <option value="adc_demo">6. ADC Potentiometer → LEDs &amp; UART</option>
+          <option value="dac_triangle">7. DAC Triangle Wave (Live Scope)</option>
+          <option value="keypad_scan">8. 4x4 Keypad → LCD &amp; UART</option>
+          <option value="uart_echo">9. UART Serial Echo &amp; Banner</option>
+        </select>
+      </div>
+
+      <button id="btnPinout" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-medium text-cyan-300 transition flex items-center gap-1.5">
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
+        </svg>
+        Pinout &amp; MMIO Map
+      </button>
+    </div>
+  </header>
+
+  <!-- Toast / Status Banner -->
+  <div id="toastBar" class="hidden fixed bottom-4 right-4 z-50 px-4 py-2.5 rounded-lg text-xs font-medium shadow-xl border transition-all"></div>
+
+  <!-- Main 2-Column Responsive Workbench -->
+  <main class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-3 p-3 max-w-[1920px] w-full mx-auto">
+
+    <!-- LEFT COLUMN (5 cols): Assembly Editor + Controls + CPU/MMIO Inspector -->
+    <section class="lg:col-span-5 flex flex-col gap-3">
+
+      <!-- Execution Control Bar -->
+      <div class="bg-eda-panel border border-eda-border rounded-xl p-3 flex flex-col gap-2.5 shadow-lg">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button id="btnAssemble" class="px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold transition shadow shadow-cyan-900/40">
+              Assemble &amp; Load
+            </button>
+            <button id="btnRun" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition flex items-center gap-1">
+              <span id="runIcon">▶</span> <span id="runLabel">Run</span>
+            </button>
+            <button id="btnStep" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition">
+              Step
+            </button>
+            <button id="btnReset" class="px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-semibold transition">
+              Reset
+            </button>
+          </div>
+          <div class="flex items-center gap-2 text-xs font-mono">
+            <span id="cpuStatusBadge" class="px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-600 text-[11px]">READY</span>
+            <span class="text-slate-400">Cycles: <strong id="cycleCount" class="text-cyan-300">0</strong></span>
+          </div>
+        </div>
+
+        <!-- Speed Slider -->
+        <div class="flex items-center gap-3 pt-1 border-t border-eda-border/60">
+          <span class="text-[11px] text-slate-400 whitespace-nowrap">Clock Speed:</span>
+          <input id="speedSlider" type="range" min="1" max="2000" value="120" class="flex-1 accent-cyan-500 cursor-pointer h-1.5 bg-slate-700 rounded-lg" />
+          <span id="speedLabel" class="text-xs font-mono text-cyan-400 w-16 text-right">120 Hz</span>
+        </div>
+      </div>
+
+      <!-- ARM7 Assembly Editor / Live Execution View -->
+      <div class="bg-eda-panel border border-eda-border rounded-xl flex flex-col overflow-hidden shadow-lg">
+        <div class="px-3 py-2 bg-eda-card border-b border-eda-border flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-semibold text-slate-200">ARM7 Assembly Source</span>
+            <span id="asmInfo" class="text-[11px] font-mono text-slate-400">0 instructions</span>
+          </div>
+          <div class="flex items-center gap-1 bg-eda-bg p-0.5 rounded-lg border border-eda-border">
+            <button id="tabEdit" class="px-2.5 py-0.5 rounded text-[11px] font-medium bg-cyan-600 text-white transition">Editor</button>
+            <button id="tabTrace" class="px-2.5 py-0.5 rounded text-[11px] font-medium text-slate-400 hover:text-white transition">Live PC Trace</button>
+          </div>
+        </div>
+
+        <!-- Editor Textarea -->
+        <div id="editorPane" class="relative">
+          <textarea id="codeEditor" spellcheck="false" class="w-full h-64 sm:h-72 bg-[#0b101b] text-slate-200 font-mono text-xs leading-relaxed p-3 focus:outline-none resize-y"></textarea>
+        </div>
+
+        <!-- Live Trace / PC Highlight View -->
+        <div id="tracePane" class="hidden h-64 sm:h-72 overflow-y-auto bg-[#0b101b] font-mono text-xs p-2 space-y-0.5">
+          <!-- Populated dynamically on assemble -->
+        </div>
+
+        <!-- Assembler Error Output -->
+        <div id="asmErrorBox" class="hidden px-3 py-2 bg-red-950/70 border-t border-red-500/40 text-red-300 font-mono text-[11px]"></div>
+      </div>
+
+      <!-- CPU Registers, CPSR Flags & MMIO Monitor -->
+      <div class="bg-eda-panel border border-eda-border rounded-xl p-3 flex flex-col gap-3 shadow-lg">
+        <!-- CPSR Flags -->
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-eda-border">
+          <span class="text-xs font-semibold text-slate-200">ARM7TDMI-S Core State</span>
+          <div class="flex items-center gap-1.5 font-mono text-[11px]">
+            <span class="text-slate-400 mr-1">CPSR:</span>
+            <span id="flagN" class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-500 border border-slate-700">N:0</span>
+            <span id="flagZ" class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-500 border border-slate-700">Z:0</span>
+            <span id="flagC" class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-500 border border-slate-700">C:0</span>
+            <span id="flagV" class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-500 border border-slate-700">V:0</span>
+          </div>
+        </div>
+
+        <!-- R0 - R15 Grid -->
+        <div id="regGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 font-mono text-[11px]">
+          <!-- Populated by JS -->
+        </div>
+
+        <!-- MMIO Register Monitor -->
+        <div class="pt-2 border-t border-eda-border">
+          <div class="text-xs font-semibold text-slate-200 mb-2">LPC2148 MMIO Peripheral Registers</div>
+          <div id="mmioGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-1.5 font-mono text-[11px]">
+            <!-- Populated by JS -->
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT COLUMN (7 cols): 9 Interactive Hardware Peripherals -->
+    <section class="lg:col-span-7 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 content-start">
+
+      <!-- 1. 8x LEDs (P0.0 - P0.7) -->
+      <div class="bg-eda-card border border-eda-border rounded-xl p-3 flex flex-col justify-between shadow-lg">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-xs font-bold text-white uppercase tracking-wider">1. LED Array (8x)</h2>
+          <span class="text-[10px] font-mono text-cyan-400 bg-cyan-950/60 px-1.5 py-0.5 rounded border border-cyan-500/20">P0.0–P0.7</span>
+        </div>
+        <div id="ledContainer" class="grid grid-cols-4 gap-2.5 py-2 place-items-center">
+          <!-- 8 LEDs generated by JS -->
+        </div>
+        <div class="mt-2 pt-2 border-t border-eda-border/60 flex justify-between text-[11px] font-mono text-slate-400">
+          <span>Byte: <strong id="ledHex" class="text-slate-200">0x00</strong></span>
+          <span>Bin: <strong id="ledBin" class="text-slate-200">00000000</strong></span>
+        </div>
+      </div>
+
+      <!-- 2. Seven-Segment Display (P0.16 - P0.23) -->
+      <div class="bg-eda-card border border-eda-border rounded-xl p-3 flex flex-col justify-between shadow-lg">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-xs font-bold text-white uppercase tracking-wider">2. 7-Segment LED</h2>
+          <span class="text-[10px] font-mono text-cyan-400 bg-cyan-950/60 px-1.5 py-0.5 rounded border border-cyan-500/20">P0.16–P0.23</span>
+        </div>
+        <div class="flex items-center justify-center py-1 bg-[#0b101b] rounded-lg border border-eda-border/80">
+          <svg viewBox="0 0 110 150" class="w-24 h-32">
+            <!-- a -->
+            <polygon id="seg-a" class="seg-off" points="22,12 78,12 70,22 30,22" />
+            <!-- b -->
+            <polygon id="seg-b" class="seg-off" points="82,16 82,70 72,62 72,24" />
+            <!-- c -->
+            <polygon id="seg-c" class="seg-off" points="82,78 82,132 72,124 72,86" />
+            <!-- d -->
+            <polygon id="seg-d" class="seg-off" points="22,136 78,136 70,126 30,126" />
+            <!-- e -->
+            <polygon id="seg-e" class="seg-off" points="18,78 28,86 28,124 18,132" />
+            <!-- f -->
+            <polygon id="seg-f" class="seg-off" points="18,16 28,24 28,62 18,70" />
+            <!-- g -->
+            <polygon id="seg-g" class="seg-off" points="22,74 30,68 70,68 78,74 70,80 30,80" />
+            <!-- dp -->
+            <circle id="seg-dp" class="seg-off" cx="94" cy="132" r="6" />
+          </svg>
+        </div>
+        <div class="mt-2 pt-2 border-t border-eda-border/60 flex justify-between text-[11px] font-mono text-slate-400">
+          <span>a..g,dp</span>
+          <span id="segHex" class="text-slate-200">0x00</span>
+        </div>
+      </div>
+
+      <!-- 3. DC Motor (L293D) (P0.8, P0.9, P0.10) -->
+      <div class="bg-eda-card border border-eda-border rounded-xl p-3 flex flex-col justify-between shadow-lg">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-xs font-bold text-white uppercase tracking-wider">3. DC Motor (L293D)</h2>
+          <span class="text-[10px] font-mono text-cyan-400 bg-cyan-950/60 px-1.5 py-0.5 rounded border border-cyan-500/20">P0.8–P0.10</span>
+        </div>
+        <div class="flex items-center justify-center gap-4 py-1">
+          <svg viewBox="0 0 100 100" class="w-24 h-24">
+            <circle cx="50" cy="50" r="44" fill="#0f172a" stroke="#334155" stroke-width="3" />
+            <g id="dcRotor" transform="rotate(0 50 50)">
+              <circle cx="50" cy="50" r="34" fill="#1e293b" stroke="#475569" stroke-width="2" stroke-dasharray="8 6" />
+              <line x1="50" y1="14" x2="50" y2="86" stroke="#38bdf8" stroke-width="4" stroke-linecap="round" />
+              <line x1="14" y1="50" x2="86" y2="50" stroke="#94a3b8" stroke-width="3" stroke-linecap="round" />
+              <circle cx="50" cy="22" r="4" fill="#f59e0b" />
+              <circle cx="50" cy="50" r="8" fill="#06b6d4" />
+            </g>
+          </svg>
+          <div class="flex flex-col gap-1.5 font-mono text-[11px]">
+            <div>IN1 (P0.8): <span id="dcIn1" class="text-slate-400">0</span></div>
+            <div>IN2 (P0.9): <span id="dcIn2" class="text-slate-400">0</span></div>
+            <div>EN (P0.10): <span id="dcEn" class="text-slate-400">0</span></div>
+            <div id="dcStateBadge" class="mt-1 px-2 py-0.5 rounded text-center font-bold bg-slate-800 text-slate-300 border border-slate-600">STOPPED</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4. Stepper Motor (P0.12 - P0.15) -->
+      <div class="bg-eda-card border border-eda-border rounded-xl p-3 flex flex-col justify-between shadow-lg">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-xs font-bold text-white uppercase tracking-wider">4. Stepper Motor</h2>
+          <span class="text-[10px] font-mono text-cyan-400 bg-cyan-950/60 px-1.5 py-0.5 rounded border border-cyan-500/20">P0.12–P0.15</span>
+        </div>
+        <div class="flex items-center justify-center gap-3 py-1">
+          <svg viewBox="0 0 100 100" class="w-24 h-24">
+            <circle cx="50" cy="50" r="44" fill="#0f172a" stroke="#334155" stroke-width="3" />
+            <!-- Stator poles -->
+            <circle cx="50" cy="11" r="4" id="statorA" fill="#334155" />
+            <circle cx="89" cy="50" r="4" id="statorB" fill="#334155" />
+            <circle cx="50" cy="89" r="4" id="statorC" fill="#334155" />
+            <circle cx="11" cy="50" r="4" id="statorD" fill="#334155" />
+            <g id="stepperRotor" transform="rotate(0 50 50)">
+              <polygon points="50,18 57,50 50,82 43,50" fill="#10b981" />
+              <circle cx="50" cy="24" r="3" fill="#fef08a" />
+              <circle cx="50" cy="50" r="7" fill="#0f172a" stroke="#10b981" stroke-width="2" />
+            </g>
+          </svg>
+          <div class="flex flex-col gap-1.5 font-mono text-[11px]">
+            <div class="flex items-center gap-1.5">
+              <span class="w-5 h-5 rounded flex items-center justify-center text-[10px] font-bold coil-off" id="coilA">A</span>
+              <span class="w-5 h-5 rounded flex items-center justify-center text-[10px] font-bold coil-off" id="coilB">B</span>
+              <span class="w-5 h-5 rounded flex items-center justify-center text-[10px] font-bold coil-off" id="coilC">C</span>
+              <span class="w-5 h-5 rounded flex items-center justify-center text-[10px] font-bold coil-off" id="coilD">D</span>
+            </div>
+            <div class="text-slate-400">Angle: <strong id="stepperAngle" class="text-emerald-400">0.0°</strong></div>
+            <div class="text-slate-400">Steps: <strong id="stepperSteps" class="text-slate-200">0</strong></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 5. 16x2 Character LCD (HD44780) -->
+      <div class="bg-eda-card border border-eda-border rounded-xl p-3 flex flex-col justify-between shadow-lg md:col-span-2">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-xs font-bold text-white uppercase tracking-wider">5. 16x2 Character LCD (HD44780)</h2>
+          <span class="text-[10px] font-mono text-cyan-400 bg-cyan-950/60 px-1.5 py-0.5 rounded border border-cyan-500/20">D0–D7: P0.24–31 | RS: P1.24 | EN: P1.25</span>
+        </div>
+        <div class="p-3 bg-[#1c231c] rounded-lg border-2 border-slate-700 shadow-inner">
+          <div class="lcd-screen rounded p-3 font-mono text-base sm:text-lg font-bold leading-snug select-none overflow-x-auto">
+            <div id="lcdLine0" class="whitespace-pre">                </div>
+            <div id="lcdLine1" class="whitespace-pre">                </div>
+          </div>
+        </div>
+        <div class="mt-2 pt-2 border-t border-eda-border/60 flex flex-wrap justify-between gap-2 text-[11px] font-mono text-slate-400">
+          <span>RS: <strong id="lcdRs" class="text-slate-200">0</strong> | EN: <strong id="lcdEn" class="text-slate-200">0</strong></span>
+          <span>Data: <strong id="lcdData" class="text-slate-200">0x00</strong> | Cursor: <strong id="lcdCursor" class="text-cyan-300">(0,0)</strong></span>
+        </div>
+      </div>
+
+      <!-- 6. 4x4 Matrix Keypad (P1.16-P1.19 Rows, P1.20-P1.23 Cols) -->
+      <div class="bg-eda-card border border-eda-border rounded-xl p-3 flex flex-col justify-between shadow-lg">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-xs font-bold text-white uppercase tracking-wider">6. 4x4 Matrix Keypad</h2>
+          <span class="text-[10px] font-mono text-cyan-400 bg-cyan-950/60 px-1.5 py-0.5 rounded border border-cyan-500/20">P1.16–P1.23</span>
+        </div>
+        <div id="keypadGrid" class="grid grid-cols-4 gap-1.5">
+          <!-- 16 keys generated by JS -->
+        </div>
+        <div class="mt-2 pt-2 border-t border-eda-border/60 flex justify-between text-[11px] font-mono text-slate-400">
+          <span>Active Key: <strong id="keypadActive" class="text-amber-400">NONE</strong></span>
+          <span class="text-[10px]">Hold or Click</span>
+        </div>
+      </div>
+
+      <!-- 7. ADC (10-bit AD0.1) -->
+      <div class="bg-eda-card border border-eda-border rounded-xl p-3 flex flex-col justify-between shadow-lg">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-xs font-bold text-white uppercase tracking-wider">7. ADC (10-bit AD0.1)</h2>
+          <span class="text-[10px] font-mono text-cyan-400 bg-cyan-950/60 px-1.5 py-0.5 rounded border border-cyan-500/20">0xE0034000</span>
+        </div>
+        <div class="flex flex-col gap-3 py-2">
+          <div class="flex items-baseline justify-between font-mono">
+            <span id="adcVolt" class="text-2xl font-bold text-amber-400">1.65 V</span>
+            <span class="text-xs text-slate-400">Digital: <strong id="adcVal" class="text-white">512</strong> / 1023</span>
+          </div>
+          <input id="adcSlider" type="range" min="0" max="1023" value="512" class="w-full accent-amber-400 cursor-pointer h-2 bg-slate-700 rounded-lg" />
+          <div class="flex justify-between text-[10px] font-mono text-slate-500">
+            <span>0.00V (0)</span>
+            <span>1.65V (512)</span>
+            <span>3.30V (1023)</span>
+          </div>
+        </div>
+        <div class="mt-1 pt-2 border-t border-eda-border/60 flex justify-between text-[11px] font-mono text-slate-400">
+          <span>AD0GDR: <strong id="adcGdr" class="text-slate-200">0x00000000</strong></span>
+        </div>
+      </div>
+
+      <!-- 8. DAC (10-bit AOUT) + Live Scope -->
+      <div class="bg-eda-card border border-eda-border rounded-xl p-3 flex flex-col justify-between shadow-lg">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-xs font-bold text-white uppercase tracking-wider">8. DAC (10-bit Scope)</h2>
+          <span class="text-[10px] font-mono text-cyan-400 bg-cyan-950/60 px-1.5 py-0.5 rounded border border-cyan-500/20">0xE006C000</span>
+        </div>
+        <div class="relative w-full h-28 bg-[#070b12] rounded-lg border border-slate-700 overflow-hidden">
+          <canvas id="dacCanvas" class="w-full h-full block"></canvas>
+        </div>
+        <div class="mt-2 pt-2 border-t border-eda-border/60 flex justify-between text-[11px] font-mono text-slate-400">
+          <span>AOUT: <strong id="dacVolt" class="text-emerald-400">0.00 V</strong></span>
+          <span>Val: <strong id="dacVal" class="text-slate-200">0</strong> / 1023</span>
+        </div>
+      </div>
+
+      <!-- 9. UART0 Serial Terminal -->
+      <div class="bg-eda-card border border-eda-border rounded-xl p-3 flex flex-col justify-between shadow-lg md:col-span-2 xl:col-span-3">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-xs font-bold text-white uppercase tracking-wider">9. UART0 Serial Terminal</h2>
+          <div class="flex items-center gap-2">
+            <span class="text-[10px] font-mono text-cyan-400 bg-cyan-950/60 px-1.5 py-0.5 rounded border border-cyan-500/20">U0THR/RBR: 0xE000C000 | U0LSR: 0xE000C014</span>
+            <button id="btnClearUart" class="text-[11px] px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-600">Clear</button>
+          </div>
+        </div>
+        <div id="uartOutput" class="h-28 overflow-y-auto bg-[#070b12] border border-slate-700 rounded-lg p-2.5 font-mono text-xs text-emerald-400 whitespace-pre-wrap break-all"></div>
+        <div class="mt-2 flex gap-2">
+          <input id="uartInput" type="text" placeholder="Type text to send to ARM7 UART0 RX (U0RBR)..." class="flex-1 bg-[#0b101b] border border-eda-border rounded-lg px-3 py-1.5 text-xs font-mono text-slate-200 focus:outline-none focus:border-cyan-500" />
+          <button id="btnUartSend" class="px-4 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold transition">Send</button>
+        </div>
+      </div>
+
+    </section>
+  </main>
+
+  <!-- Pinout & MMIO Reference Modal -->
+  <div id="pinoutModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-eda-panel border border-eda-border rounded-2xl max-w-3xl w-full max-h-[88vh] flex flex-col shadow-2xl overflow-hidden">
+      <div class="px-5 py-3.5 bg-eda-card border-b border-eda-border flex items-center justify-between">
+        <h3 class="text-sm font-bold text-white">LPC2148 Pinout &amp; Memory-Mapped I/O Reference</h3>
+        <button id="btnClosePinout" class="text-slate-400 hover:text-white text-lg font-bold px-2">&times;</button>
+      </div>
+      <div class="p-5 overflow-y-auto space-y-5 text-xs">
+        <div>
+          <h4 class="font-bold text-cyan-400 uppercase tracking-wider mb-2">Memory-Mapped Peripheral Registers</h4>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left font-mono border-collapse">
+              <thead>
+                <tr class="border-b border-eda-border text-slate-400">
+                  <th class="py-1.5 pr-3">Register</th>
+                  <th class="py-1.5 pr-3">Address</th>
+                  <th class="py-1.5">Description</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-eda-border/50 text-slate-200">
+                <tr><td class="py-1.5 pr-3 text-cyan-300">IO0PIN / SET / DIR / CLR</td><td class="py-1.5 pr-3">0xE0028000 / 04 / 08 / 0C</td><td>GPIO Port 0 Pin State, Set, Direction, Clear</td></tr>
+                <tr><td class="py-1.5 pr-3 text-cyan-300">IO1PIN / SET / DIR / CLR</td><td class="py-1.5 pr-3">0xE0028010 / 14 / 18 / 1C</td><td>GPIO Port 1 Pin State, Set, Direction, Clear</td></tr>
+                <tr><td class="py-1.5 pr-3 text-amber-300">AD0CR / AD0GDR</td><td class="py-1.5 pr-3">0xE0034000 / 0xE0034004</td><td>ADC0 Control (Bit 24 START) / Global Data (Bits 15:6 result, Bit 31 DONE)</td></tr>
+                <tr><td class="py-1.5 pr-3 text-emerald-300">DACR</td><td class="py-1.5 pr-3">0xE006C000</td><td>10-bit DAC Register (Value in Bits 15:6)</td></tr>
+                <tr><td class="py-1.5 pr-3 text-indigo-300">U0RBR / U0THR</td><td class="py-1.5 pr-3">0xE000C000</td><td>UART0 Receive Buffer (Read) / Transmit Holding (Write)</td></tr>
+                <tr><td class="py-1.5 pr-3 text-indigo-300">U0LSR</td><td class="py-1.5 pr-3">0xE000C014</td><td>UART0 Line Status (Bit 0: RDR data ready, Bit 5: THRE tx empty)</td></tr>
+                <tr><td class="py-1.5 pr-3 text-slate-400">On-Chip SRAM</td><td class="py-1.5 pr-3">0x40000000 – 0x40000FFF</td><td>4 KB General-Purpose RAM (Stack SP starts at 0x40000FFC)</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div>
+          <h4 class="font-bold text-cyan-400 uppercase tracking-wider mb-2">Non-Overlapping GPIO Pin Assignments</h4>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono">
+            <div class="p-2.5 rounded-lg bg-eda-card border border-eda-border"><strong class="text-white">LEDs (8x):</strong> P0.0 – P0.7 (Active High)</div>
+            <div class="p-2.5 rounded-lg bg-eda-card border border-eda-border"><strong class="text-white">DC Motor (L293D):</strong> P0.8 (IN1), P0.9 (IN2), P0.10 (EN)</div>
+            <div class="p-2.5 rounded-lg bg-eda-card border border-eda-border"><strong class="text-white">Stepper Motor:</strong> P0.12–P0.15 (Coils A, B, C, D)</div>
+            <div class="p-2.5 rounded-lg bg-eda-card border border-eda-border"><strong class="text-white">7-Segment LED:</strong> P0.16–P0.23 (a, b, c, d, e, f, g, dp)</div>
+            <div class="p-2.5 rounded-lg bg-eda-card border border-eda-border"><strong class="text-white">16x2 LCD Data:</strong> P0.24–P0.31 (D0–D7)</div>
+            <div class="p-2.5 rounded-lg bg-eda-card border border-eda-border"><strong class="text-white">16x2 LCD Ctrl:</strong> P1.24 (RS), P1.25 (EN falling-edge)</div>
+            <div class="p-2.5 rounded-lg bg-eda-card border border-eda-border sm:col-span-2"><strong class="text-white">4x4 Keypad:</strong> Rows R0–R3 on P1.16–P1.19 (drive HIGH to scan), Cols C0–C3 on P1.20–P1.23 (read HIGH on IO1PIN)</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /* =========================================================================
+       1. PRESET ARM7 ASSEMBLY LAB PROGRAMS (All 9 Peripherals)
+       ========================================================================= */
+    const PRESETS = {
+      led_chaser: `; ===================================================
+; LAB 1: LED Chaser & Binary Counter (P0.0 - P0.7)
+; ===================================================
+        LDR R0, =0xE0028008   ; IO0DIR
+        LDR R1, =0x000000FF   ; P0.0-P0.7 as output
+        STR R1, [R0]
+
+        LDR R2, =0xE0028004   ; IO0SET
+        LDR R3, =0xE002800C   ; IO0CLR
+
+MAIN:
+        MOV R4, #1            ; Start at bit 0
+CHASE_LEFT:
+        STR R1, [R3]          ; Clear all 8 LEDs
+        STR R4, [R2]          ; Set current LED
+        BL  DELAY
+        LSL R4, R4, #1
+        CMP R4, #0x100
+        BNE CHASE_LEFT
+
+        MOV R4, #0x40         ; Bounce back right
+CHASE_RIGHT:
+        STR R1, [R3]
+        STR R4, [R2]
+        BL  DELAY
+        LSR R4, R4, #1
+        CMP R4, #0
+        BNE CHASE_RIGHT
+        B   MAIN
+
+DELAY:
+        MOV R5, #18
+D_LOOP:
+        SUB R5, R5, #1
+        CMP R5, #0
+        BNE D_LOOP
+        BX  LR`,
+
+      seven_seg: `; ===================================================
+; LAB 2: 7-Segment Counter 0-9 (P0.16 - P0.23)
+; Segments: a=bit0, b=bit1, c=bit2, d=bit3, e=bit4, f=bit5, g=bit6
+; ===================================================
+        LDR R0, =0xE0028008   ; IO0DIR
+        LDR R1, =0x00FF0000   ; P0.16-P0.23 output
+        STR R1, [R0]
+
+        LDR R2, =0xE0028004   ; IO0SET
+        LDR R3, =0xE002800C   ; IO0CLR
+
+        ; Store 0-9 lookup table in SRAM (0x40000000)
+        LDR R6, =0x40000000
+        MOV R7, #0x3F         ; 0
+        STR R7, [R6, #0]
+        MOV R7, #0x06         ; 1
+        STR R7, [R6, #4]
+        MOV R7, #0x5B         ; 2
+        STR R7, [R6, #8]
+        MOV R7, #0x4F         ; 3
+        STR R7, [R6, #12]
+        MOV R7, #0x66         ; 4
+        STR R7, [R6, #16]
+        MOV R7, #0x6D         ; 5
+        STR R7, [R6, #20]
+        MOV R7, #0x7D         ; 6
+        STR R7, [R6, #24]
+        MOV R7, #0x07         ; 7
+        STR R7, [R6, #28]
+        MOV R7, #0x7F         ; 8
+        STR R7, [R6, #32]
+        MOV R7, #0x6F         ; 9
+        STR R7, [R6, #36]
+
+LOOP:
+        MOV R4, #0            ; Index 0..36 (step 4)
+NEXT_DIGIT:
+        LDR R5, [R6, R4]      ; Fetch segment pattern
+        LSL R5, R5, #16       ; Shift to P0.16-P0.23
+        STR R1, [R3]          ; Clear previous segments
+        STR R5, [R2]          ; Display digit
+        BL  DELAY
+        ADD R4, R4, #4
+        CMP R4, #40
+        BNE NEXT_DIGIT
+        B   LOOP
+
+DELAY:
+        MOV R8, #45
+D_WAIT:
+        SUB R8, R8, #1
+        CMP R8, #0
+        BNE D_WAIT
+        BX  LR`,
+
+      lcd_hello: `; ===================================================
+; LAB 3: 16x2 Character LCD (HD44780)
+; D0-D7: P0.24-P0.31 | RS: P1.24 | EN: P1.25
+; ===================================================
+        LDR R8,  =0xE0028004  ; IO0SET
+        LDR R9,  =0xE002800C  ; IO0CLR
+        LDR R10, =0xE0028014  ; IO1SET
+        LDR R11, =0xE002801C  ; IO1CLR
+
+        ; Configure directions
+        LDR R0, =0xE0028008   ; IO0DIR
+        LDR R1, =0xFF000000
+        STR R1, [R0]
+        LDR R0, =0xE0028018   ; IO1DIR
+        LDR R1, =0x03000000   ; P1.24, P1.25
+        STR R1, [R0]
+
+        ; Clear LCD (0x01) & Cursor Line 1 (0x80)
+        MOV R0, #0x01
+        BL  LCD_CMD
+        MOV R0, #0x80
+        BL  LCD_CMD
+
+        ; Print "ARM7 LPC2148"
+        MOV R0, #'A'
+        BL  LCD_DATA
+        MOV R0, #'R'
+        BL  LCD_DATA
+        MOV R0, #'M'
+        BL  LCD_DATA
+        MOV R0, #'7'
+        BL  LCD_DATA
+        MOV R0, #' '
+        BL  LCD_DATA
+        MOV R0, #'L'
+        BL  LCD_DATA
+        MOV R0, #'P'
+        BL  LCD_DATA
+        MOV R0, #'C'
+        BL  LCD_DATA
+        MOV R0, #'2'
+        BL  LCD_DATA
+        MOV R0, #'1'
+        BL  LCD_DATA
+        MOV R0, #'4'
+        BL  LCD_DATA
+        MOV R0, #'8'
+        BL  LCD_DATA
+
+        ; Move to Line 2 (0xC0)
+        MOV R0, #0xC0
+        BL  LCD_CMD
+
+        ; Print "EMULATOR READY"
+        MOV R0, #'E'
+        BL  LCD_DATA
+        MOV R0, #'M'
+        BL  LCD_DATA
+        MOV R0, #'U'
+        BL  LCD_DATA
+        MOV R0, #'L'
+        BL  LCD_DATA
+        MOV R0, #'A'
+        BL  LCD_DATA
+        MOV R0, #'T'
+        BL  LCD_DATA
+        MOV R0, #'O'
+        BL  LCD_DATA
+        MOV R0, #'R'
+        BL  LCD_DATA
+        MOV R0, #' '
+        BL  LCD_DATA
+        MOV R0, #'R'
+        BL  LCD_DATA
+        MOV R0, #'E'
+        BL  LCD_DATA
+        MOV R0, #'A'
+        BL  LCD_DATA
+        MOV R0, #'D'
+        BL  LCD_DATA
+        MOV R0, #'Y'
+        BL  LCD_DATA
+        HALT
+
+LCD_CMD:
+        LDR R1, =0x01000000   ; RS = 0 (P1.24)
+        STR R1, [R11]
+        B   LCD_PULSE
+
+LCD_DATA:
+        LDR R1, =0x01000000   ; RS = 1 (P1.24)
+        STR R1, [R10]
+
+LCD_PULSE:
+        LDR R2, =0xFF000000
+        STR R2, [R9]          ; Clear D0-D7
+        LSL R3, R0, #24
+        STR R3, [R8]          ; Put byte on P0.24-P0.31
+        LDR R4, =0x02000000   ; EN = 1 (P1.25)
+        STR R4, [R10]
+        NOP
+        STR R4, [R11]         ; EN = 0 (Falling edge latches!)
+        BX  LR`,
+
+      stepper_full: `; ===================================================
+; LAB 4: Stepper Motor Full-Step Rotation (P0.12-P0.15)
+; Coils A=P0.12, B=P0.13, C=P0.14, D=P0.15
+; ===================================================
+        LDR R0, =0xE0028008   ; IO0DIR
+        LDR R1, =0x0000F000   ; P0.12-P0.15 output
+        STR R1, [R0]
+
+        LDR R2, =0xE0028004   ; IO0SET
+        LDR R3, =0xE002800C   ; IO0CLR
+
+MAIN:
+        ; Step 1: Coils A+B (0x3 << 12)
+        STR R1, [R3]
+        LDR R4, =0x00003000
+        STR R4, [R2]
+        BL  DELAY
+
+        ; Step 2: Coils B+C (0x6 << 12)
+        STR R1, [R3]
+        LDR R4, =0x00006000
+        STR R4, [R2]
+        BL  DELAY
+
+        ; Step 3: Coils C+D (0xC << 12)
+        STR R1, [R3]
+        LDR R4, =0x0000C000
+        STR R4, [R2]
+        BL  DELAY
+
+        ; Step 4: Coils D+A (0x9 << 12)
+        STR R1, [R3]
+        LDR R4, =0x00009000
+        STR R4, [R2]
+        BL  DELAY
+        B   MAIN
+
+DELAY:
+        MOV R5, #25
+D_LOOP:
+        SUB R5, R5, #1
+        CMP R5, #0
+        BNE D_LOOP
+        BX  LR`,
+
+      dc_motor: `; ===================================================
+; LAB 5: DC Motor L293D Driver (CW / Stop / CCW)
+; P0.8 = IN1, P0.9 = IN2, P0.10 = EN
+; ===================================================
+        LDR R0, =0xE0028008   ; IO0DIR
+        LDR R1, =0x00000700   ; P0.8, P0.9, P0.10 output
+        STR R1, [R0]
+
+        LDR R2, =0xE0028004   ; IO0SET
+        LDR R3, =0xE002800C   ; IO0CLR
+
+CYCLE:
+        ; 1. Rotate Clockwise (EN=1, IN1=1, IN2=0 -> 0x500)
+        STR R1, [R3]
+        LDR R4, =0x00000500
+        STR R4, [R2]
+        BL  LONG_DELAY
+
+        ; 2. Stop / Coast (EN=0)
+        STR R1, [R3]
+        BL  SHORT_DELAY
+
+        ; 3. Rotate Counter-Clockwise (EN=1, IN1=0, IN2=1 -> 0x600)
+        LDR R4, =0x00000600
+        STR R4, [R2]
+        BL  LONG_DELAY
+
+        ; 4. Active Brake (EN=1, IN1=1, IN2=1 -> 0x700)
+        LDR R4, =0x00000700
+        STR R4, [R2]
+        BL  SHORT_DELAY
+        B   CYCLE
+
+LONG_DELAY:
+        MOV R5, #120
+LD_LOOP:
+        SUB R5, R5, #1
+        CMP R5, #0
+        BNE LD_LOOP
+        BX  LR
+
+SHORT_DELAY:
+        MOV R5, #45
+SD_LOOP:
+        SUB R5, R5, #1
+        CMP R5, #0
+        BNE SD_LOOP
+        BX  LR`,
+
+      adc_demo: `; ===================================================
+; LAB 6: ADC Potentiometer -> LEDs (P0.0-P0.7) & UART0
+; Move the ADC slider while running!
+; ===================================================
+        LDR R0, =0xE0028008   ; IO0DIR
+        MOV R1, #0xFF
+        STR R1, [R0]
+
+        LDR R2, =0xE0028004   ; IO0SET
+        LDR R3, =0xE002800C   ; IO0CLR
+        LDR R4, =0xE0034000   ; AD0CR
+        LDR R5, =0xE0034004   ; AD0GDR
+        LDR R6, =0xE000C000   ; U0THR
+
+LOOP:
+        ; Start ADC conversion (bit 24 = 1, PDN bit 21 = 1)
+        LDR R7, =0x01200002
+        STR R7, [R4]
+
+        ; Read AD0GDR and extract 10-bit value (bits 15:6)
+        LDR R8, [R5]
+        LSR R8, R8, #6
+        LDR R9, =0x3FF
+        AND R8, R8, R9        ; R8 = 0..1023
+
+        ; Display top 8 bits on LEDs (P0.0 - P0.7)
+        LSR R10, R8, #2
+        STR R1, [R3]
+        STR R10, [R2]
+
+        ; Print bar level (0-9) to UART0
+        LSR R11, R8, #7       ; 0..7
+        ADD R11, R11, #'0'
+        STR R11, [R6]
+        MOV R11, #' '
+        STR R11, [R6]
+
+        ; Short delay
+        MOV R12, #40
+D_WAIT:
+        SUB R12, R12, #1
+        CMP R12, #0
+        BNE D_WAIT
+        B   LOOP`,
+
+      dac_triangle: `; ===================================================
+; LAB 7: DAC Triangle Wave Generator (Live Scope)
+; DACR (0xE006C000): 10-bit value in bits 15:6
+; ===================================================
+        LDR R0, =0xE006C000   ; DACR
+        MOV R1, #0            ; Current DAC value (0..1023)
+
+RAMP_UP:
+        LSL R2, R1, #6        ; Shift into bits 15:6
+        STR R2, [R0]          ; Write to DACR
+        ADD R1, R1, #32
+        CMP R1, #1024
+        BLT RAMP_UP
+
+        MOV R1, #992
+RAMP_DOWN:
+        LSL R2, R1, #6
+        STR R2, [R0]
+        SUB R1, R1, #32
+        CMP R1, #0
+        BGE RAMP_DOWN
+        B   RAMP_UP`,
+
+      keypad_scan: `; ===================================================
+; LAB 8: 4x4 Matrix Keypad Scanner -> LCD & UART0
+; Rows R0-R3: P1.16-P1.19 | Cols C0-C3: P1.20-P1.23
+; Click or hold any keypad button while running!
+; ===================================================
+        LDR R8,  =0xE0028004  ; IO0SET
+        LDR R9,  =0xE002800C  ; IO0CLR
+        LDR R10, =0xE0028014  ; IO1SET
+        LDR R11, =0xE002801C  ; IO1CLR
+        LDR R12, =0xE0028010  ; IO1PIN
+
+        ; Configure LCD & Keypad directions
+        LDR R0, =0xE0028008   ; IO0DIR (LCD D0-D7)
+        LDR R1, =0xFF000000
+        STR R1, [R0]
+        LDR R0, =0xE0028018   ; IO1DIR (Rows P1.16-19 + LCD RS/EN)
+        LDR R1, =0x030F0000
+        STR R1, [R0]
+
+        ; Clear LCD & print header
+        MOV R0, #0x01
+        BL  LCD_CMD
+        MOV R0, #'K'
+        BL  LCD_DATA
+        MOV R0, #'E'
+        BL  LCD_DATA
+        MOV R0, #'Y'
+        BL  LCD_DATA
+        MOV R0, #':'
+        BL  LCD_DATA
+        MOV R0, #' '
+        BL  LCD_DATA
+
+        ; Store 16 key ASCII chars in SRAM (0x40000000)
+        LDR R6, =0x40000000
+        MOV R7, #'1'
+        STR R7, [R6, #0]
+        MOV R7, #'2'
+        STR R7, [R6, #4]
+        MOV R7, #'3'
+        STR R7, [R6, #8]
+        MOV R7, #'A'
+        STR R7, [R6, #12]
+        MOV R7, #'4'
+        STR R7, [R6, #16]
+        MOV R7, #'5'
+        STR R7, [R6, #20]
+        MOV R7, #'6'
+        STR R7, [R6, #24]
+        MOV R7, #'B'
+        STR R7, [R6, #28]
+        MOV R7, #'7'
+        STR R7, [R6, #32]
+        MOV R7, #'8'
+        STR R7, [R6, #36]
+        MOV R7, #'9'
+        STR R7, [R6, #40]
+        MOV R7, #'C'
+        STR R7, [R6, #44]
+        MOV R7, #'*'
+        STR R7, [R6, #48]
+        MOV R7, #'0'
+        STR R7, [R6, #52]
+        MOV R7, #'#'
+        STR R7, [R6, #56]
+        MOV R7, #'D'
+        STR R7, [R6, #60]
+
+SCAN_LOOP:
+        MOV R4, #0            ; Row index 0..3
+ROW_NEXT:
+        LDR R1, =0x000F0000
+        STR R1, [R11]         ; Clear all rows
+        MOV R2, #1
+        ADD R3, R4, #16
+        LSL R2, R2, R3        ; Drive Row R4 HIGH
+        STR R2, [R10]
+
+        LDR R5, [R12]         ; Read IO1PIN
+        LSR R5, R5, #20       ; Extract Cols C0-C3
+        AND R5, R5, #0x0F
+        CMP R5, #0
+        BNE KEY_FOUND
+
+        ADD R4, R4, #1
+        CMP R4, #4
+        BNE ROW_NEXT
+        B   SCAN_LOOP
+
+KEY_FOUND:
+        ; Determine column index 0..3
+        MOV R3, #0
+        AND R2, R5, #1
+        CMP R2, #0
+        BNE GOT_COL
+        MOV R3, #1
+        AND R2, R5, #2
+        CMP R2, #0
+        BNE GOT_COL
+        MOV R3, #2
+        AND R2, R5, #4
+        CMP R2, #0
+        BNE GOT_COL
+        MOV R3, #3
+
+GOT_COL:
+        ; Offset = (Row * 4 + Col) * 4
+        LSL R2, R4, #2
+        ADD R2, R2, R3
+        LSL R2, R2, #2
+        LDR R0, [R6, R2]      ; Load ASCII char
+
+        ; Send to UART0
+        LDR R1, =0xE000C000
+        STR R0, [R1]
+
+        ; Send to LCD
+        BL  LCD_DATA
+
+        ; Wait until key released
+WAIT_REL:
+        LDR R5, [R12]
+        LSR R5, R5, #20
+        AND R5, R5, #0x0F
+        CMP R5, #0
+        BNE WAIT_REL
+        B   SCAN_LOOP
+
+LCD_CMD:
+        LDR R1, =0x01000000
+        STR R1, [R11]
+        B   LCD_PULSE
+LCD_DATA:
+        LDR R1, =0x01000000
+        STR R1, [R10]
+LCD_PULSE:
+        LDR R2, =0xFF000000
+        STR R2, [R9]
+        LSL R3, R0, #24
+        STR R3, [R8]
+        LDR R4, =0x02000000
+        STR R4, [R10]
+        NOP
+        STR R4, [R11]
+        BX  LR`,
+
+      uart_echo: `; ===================================================
+; LAB 9: UART0 Serial Banner & Interactive Echo
+; Type in the UART0 terminal below and click Send!
+; ===================================================
+        LDR R4, =0xE000C000   ; U0RBR / U0THR
+        LDR R5, =0xE000C014   ; U0LSR
+
+        ; Print "ARM7> " banner
+        MOV R0, #'A'
+        STR R0, [R4]
+        MOV R0, #'R'
+        STR R0, [R4]
+        MOV R0, #'M'
+        STR R0, [R4]
+        MOV R0, #'7'
+        STR R0, [R4]
+        MOV R0, #'>'
+        STR R0, [R4]
+        MOV R0, #' '
+        STR R0, [R4]
+
+ECHO_LOOP:
+        LDR R1, [R5]          ; Poll U0LSR
+        AND R1, R1, #1        ; Check RDR (bit 0)
+        CMP R1, #0
+        BEQ ECHO_LOOP         ; Wait for RX byte
+
+        LDR R2, [R4]          ; Read byte from U0RBR
+        STR R2, [R4]          ; Echo back to U0THR
+        B   ECHO_LOOP`
+    };
+
+    /* =========================================================================
+       2. ARM7TDMI-S CPU & LPC2148 MMIO ENGINE
+       ========================================================================= */
+    class ARM7Emulator {
+      constructor() {
+        this.regs = new Uint32Array(16); // R0-R15 (R13=SP, R14=LR, R15=PC)
+        this.cpsr = { N: 0, Z: 0, C: 0, V: 0 };
+        this.ram = new Uint8Array(4096); // 0x40000000 - 0x40000FFF
+        this.ramView = new DataView(this.ram.buffer);
+        this.instructions = [];
+        this.labels = {};
+        this.cycles = 0;
+        this.halted = false;
+
+        // MMIO Peripheral State
+        this.io0dir = 0;
+        this.io0out = 0;
+        this.io1dir = 0;
+        this.io1out = 0;
+
+        this.ad0cr = 0;
+        this.ad0gdr = 0;
+        this.adcAnalogValue = 512; // 0..1023
+
+        this.dacr = 0;
+        this.dacHistory = new Array(120).fill(0);
+
+        this.uartRxFifo = [];
+        this.onUartTx = null;
+
+        // LCD State (HD44780)
+        this.lcd = {
+          lines: ['                ', '                '],
+          cursor: 0, // 0..15 line 0, 16..31 line 1
+          prevEn: 0,
+        };
+
+        // Stepper Motor State
+        this.stepper = {
+          angle: 0,
+          steps: 0,
+          lastState: 0,
+        };
+
+        // Keypad State: active key {r, c} or null
+        this.keypadPressed = null;
+
+        this.resetCPU();
+      }
+
+      resetCPU() {
+        this.regs.fill(0);
+        this.regs[13] = 0x40000FFC; // SP at top of 4KB SRAM
+        this.cpsr = { N: 0, Z: 0, C: 0, V: 0 };
+        this.ram.fill(0);
+        this.cycles = 0;
+        this.halted = false;
+
+        this.io0dir = 0;
+        this.io0out = 0;
+        this.io1dir = 0;
+        this.io1out = 0;
+        this.ad0cr = 0;
+        this.ad0gdr = 0;
+        this.dacr = 0;
+        this.dacHistory.fill(0);
+        this.uartRxFifo = [];
+
+        this.lcd.lines = ['                ', '                '];
+        this.lcd.cursor = 0;
+        this.lcd.prevEn = 0;
+
+        this.stepper.angle = 0;
+        this.stepper.steps = 0;
+        this.stepper.lastState = 0;
+      }
+
+      /* ---------------- ASSEMBLER ---------------- */
+      assemble(source) {
+        const lines = source.split(/\r?\n/);
+        this.instructions = [];
+        this.labels = {};
+        const errors = [];
+
+        // Pass 1: Collect labels & clean instructions
+        let addr = 0;
+        const rawList = [];
+
+        for (let i = 0; i < lines.length; i++) {
+          let line = lines[i];
+          // Strip comments (; or //) outside character literals
+          let clean = '';
+          let inChar = false;
+          for (let c = 0; c < line.length; c++) {
+            if (line[c] === "'") inChar = !inChar;
+            if (!inChar && (line[c] === ';' || (line[c] === '/' && line[c + 1] === '/'))) break;
+            clean += line[c];
+          }
+          clean = clean.trim();
+          if (!clean) continue;
+
+          // Check for label:
+          if (clean.includes(':')) {
+            const colonIdx = clean.indexOf(':');
+            const labelName = clean.slice(0, colonIdx).trim().toUpperCase();
+            if (labelName) {
+              this.labels[labelName] = addr;
+            }
+            clean = clean.slice(colonIdx + 1).trim();
+            if (!clean) continue;
+          }
+
+          rawList.push({ addr, lineNum: i + 1, text: clean });
+          addr += 4;
+        }
+
+        // Pass 2: Parse each instruction
+        for (const item of rawList) {
+          try {
+            const parsed = this.parseInstruction(item.text, item.addr);
+            this.instructions.push({ ...item, ...parsed });
+          } catch (err) {
+            errors.push(`Line ${item.lineNum}: ${err.message} ("${item.text}")`);
+          }
+        }
+
+        this.resetCPU();
+        return { ok: errors.length === 0, errors, count: this.instructions.length };
+      }
+
+      parseRegister(tok) {
+        const t = tok.trim().toUpperCase();
+        if (t === 'SP') return 13;
+        if (t === 'LR') return 14;
+        if (t === 'PC') return 15;
+        if (/^R([0-9]|1[0-5])$/.test(t)) return parseInt(t.slice(1), 10);
+        return -1;
+      }
+
+      parseImmediate(tok) {
+        let s = tok.trim();
+        if (s.startsWith('#') || s.startsWith('=')) s = s.slice(1).trim();
+        // Character literal e.g. 'A' or ' '
+        if (s.length === 3 && s[0] === "'" && s[2] === "'") {
+          return s.charCodeAt(1) >>> 0;
+        }
+        if (/^-?0x[0-9a-fA-F]+$/i.test(s)) return parseInt(s, 16) >>> 0;
+        if (/^0b[01]+$/i.test(s)) return parseInt(s.slice(2), 2) >>> 0;
+        if (/^-?\d+$/.test(s)) return parseInt(s, 10) >>> 0;
+        const up = s.toUpperCase();
+        if (up in this.labels) return this.labels[up] >>> 0;
+        throw new Error(`Invalid immediate or unknown label "${tok}"`);
+      }
+
+      splitOperands(str) {
+        // Split by commas not inside [...] or '...'
+        const res = [];
+        let cur = '';
+        let depth = 0;
+        let inChar = false;
+        for (let i = 0; i < str.length; i++) {
+          const ch = str[i];
+          if (ch === "'") inChar = !inChar;
+          if (!inChar) {
+            if (ch === '[') depth++;
+            else if (ch === ']') depth--;
+            else if (ch === ',' && depth === 0) {
+              res.push(cur.trim());
+              cur = '';
+              continue;
+            }
+          }
+          cur += ch;
+        }
+        if (cur.trim()) res.push(cur.trim());
+        return res;
+      }
+
+      parseInstruction(text, addr) {
+        const match = text.match(/^([A-Za-z]+)(?:\s+(.*))?$/);
+        if (!match) throw new Error('Invalid syntax');
+        let op = match[1].toUpperCase();
+        const rest = match[2] ? match[2].trim() : '';
+        const ops = rest ? this.splitOperands(rest) : [];
+
+        // Allow optional 'S' suffix on ALU ops (ADDS, SUBS, MOVS, etc.)
+        let setFlags = false;
+        if (['ADDS', 'SUBS', 'MOVS', 'MVNS', 'ANDS', 'ORRS', 'EORS', 'MULS', 'LSLS', 'LSRS'].includes(op)) {
+          setFlags = true;
+          op = op.slice(0, -1);
+        }
+
+        const validOps = [
+          'MOV', 'MVN', 'ADD', 'SUB', 'MUL', 'AND', 'ORR', 'EOR', 'LSL', 'LSR', 'CMP',
+          'B', 'BEQ', 'BNE', 'BGT', 'BLT', 'BGE', 'BLE', 'BL', 'BX',
+          'LDR', 'STR', 'NOP', 'HALT', 'SWI'
+        ];
+        if (!validOps.includes(op)) throw new Error(`Unsupported opcode "${op}"`);
+
+        return { op, ops, setFlags, addr };
+      }
+
+      /* ---------------- MMIO READ / WRITE ---------------- */
+      getIO1Pin() {
+        // Start with output bits driven by CPU
+        let val = this.io1out & this.io1dir;
+
+        // 4x4 Keypad Matrix: Rows R0-R3 on P1.16-P1.19, Cols C0-C3 on P1.20-P1.23
+        // If a key (r, c) is pressed and Row r is driven HIGH, Col c reads HIGH.
+        if (this.keypadPressed) {
+          const { r, c } = this.keypadPressed;
+          const rowDrivenHigh = (this.io1out & (1 << (16 + r))) !== 0;
+          if (rowDrivenHigh) {
+            val |= (1 << (20 + c));
+          }
+        }
+        return val >>> 0;
+      }
+
+      readMem32(addr) {
+        addr = addr >>> 0;
+        // SRAM 0x40000000 - 0x40000FFF
+        if (addr >= 0x40000000 && addr <= 0x40000FFC) {
+          return this.ramView.getUint32(addr - 0x40000000, true) >>> 0;
+        }
+        switch (addr) {
+          case 0xE0028000: return (this.io0out & this.io0dir) >>> 0; // IO0PIN
+          case 0xE0028004: return this.io0out >>> 0;                 // IO0SET
+          case 0xE0028008: return this.io0dir >>> 0;                 // IO0DIR
+          case 0xE002800C: return 0;                                 // IO0CLR
+          case 0xE0028010: return this.getIO1Pin();                  // IO1PIN
+          case 0xE0028014: return this.io1out >>> 0;                 // IO1SET
+          case 0xE0028018: return this.io1dir >>> 0;                 // IO1DIR
+          case 0xE002801C: return 0;                                 // IO1CLR
+          case 0xE0034000: return this.ad0cr >>> 0;                  // AD0CR
+          case 0xE0034004: return this.ad0gdr >>> 0;                 // AD0GDR
+          case 0xE006C000: return this.dacr >>> 0;                   // DACR
+          case 0xE000C000: {                                         // U0RBR
+            if (this.uartRxFifo.length > 0) return this.uartRxFifo.shift() & 0xFF;
+            return 0;
+          }
+          case 0xE000C014: {                                         // U0LSR
+            const rdr = this.uartRxFifo.length > 0 ? 1 : 0;
+            const thre = 1 << 5; // Always ready to transmit
+            return (thre | rdr) >>> 0;
+          }
+          default: return 0;
+        }
+      }
+
+      writeMem32(addr, val) {
+        addr = addr >>> 0;
+        val = val >>> 0;
+        // SRAM
+        if (addr >= 0x40000000 && addr <= 0x40000FFC) {
+          this.ramView.setUint32(addr - 0x40000000, val, true);
+          return;
+        }
+        switch (addr) {
+          case 0xE0028000: this.io0out = val; this.onPort0Changed(); break;
+          case 0xE0028004: this.io0out = (this.io0out | val) >>> 0; this.onPort0Changed(); break;
+          case 0xE0028008: this.io0dir = val; break;
+          case 0xE002800C: this.io0out = (this.io0out & (~val)) >>> 0; this.onPort0Changed(); break;
+
+          case 0xE0028010: this.io1out = val; this.onPort1Changed(); break;
+          case 0xE0028014: this.io1out = (this.io1out | val) >>> 0; this.onPort1Changed(); break;
+          case 0xE0028018: this.io1dir = val; break;
+          case 0xE002801C: this.io1out = (this.io1out & (~val)) >>> 0; this.onPort1Changed(); break;
+
+          case 0xE0034000: { // AD0CR
+            this.ad0cr = val;
+            // START bit 24 triggers conversion immediately
+            if (val & (1 << 24)) {
+              const v10 = this.adcAnalogValue & 0x3FF;
+              this.ad0gdr = ((1 << 31) | (v10 << 6)) >>> 0;
+            }
+            break;
+          }
+          case 0xE006C000: { // DACR
+            this.dacr = val;
+            const v10 = (val >>> 6) & 0x3FF;
+            this.dacHistory.push(v10);
+            if (this.dacHistory.length > 120) this.dacHistory.shift();
+            break;
+          }
+          case 0xE000C000: { // U0THR
+            const ch = String.fromCharCode(val & 0xFF);
+            if (this.onUartTx) this.onUartTx(ch);
+            break;
+          }
+        }
+      }
+
+      /* ---------------- PERIPHERAL HOOKS ---------------- */
+      onPort0Changed() {
+        // Update Stepper Motor on P0.12 - P0.15
+        const coils = (this.io0out >>> 12) & 0x0F;
+        if (coils !== 0 && coils !== this.stepper.lastState) {
+          // 8-state half-step ring: A(1), AB(3), B(2), BC(6), C(4), CD(12), D(8), DA(9)
+          const seq = [1, 3, 2, 6, 4, 12, 8, 9];
+          const prevIdx = seq.indexOf(this.stepper.lastState);
+          const curIdx = seq.indexOf(coils);
+          if (prevIdx !== -1 && curIdx !== -1) {
+            let diff = (curIdx - prevIdx + 8) % 8;
+            if (diff === 1) { this.stepper.angle += 7.5; this.stepper.steps++; }
+            else if (diff === 2) { this.stepper.angle += 15; this.stepper.steps++; }
+            else if (diff === 7) { this.stepper.angle -= 7.5; this.stepper.steps--; }
+            else if (diff === 6) { this.stepper.angle -= 15; this.stepper.steps--; }
+          }
+          this.stepper.lastState = coils;
+        }
+      }
+
+      onPort1Changed() {
+        // Check 16x2 LCD EN (P1.25) falling edge (1 -> 0)
+        const en = (this.io1out >>> 25) & 1;
+        const rs = (this.io1out >>> 24) & 1;
+        if (this.lcd.prevEn === 1 && en === 0) {
+          const data = (this.io0out >>> 24) & 0xFF;
+          if (rs === 0) {
+            // Command
+            if (data === 0x01) {
+              this.lcd.lines = ['                ', '                '];
+              this.lcd.cursor = 0;
+            } else if (data === 0x02) {
+              this.lcd.cursor = 0;
+            } else if (data >= 0x80 && data <= 0x8F) {
+              this.lcd.cursor = data - 0x80;
+            } else if (data >= 0xC0 && data <= 0xCF) {
+              this.lcd.cursor = 16 + (data - 0xC0);
+            }
+          } else {
+            // Data (ASCII character)
+            const ch = (data >= 32 && data <= 126) ? String.fromCharCode(data) : ' ';
+            const row = this.lcd.cursor < 16 ? 0 : 1;
+            const col = this.lcd.cursor % 16;
+            const arr = this.lcd.lines[row].split('');
+            arr[col] = ch;
+            this.lcd.lines[row] = arr.join('');
+            this.lcd.cursor = (this.lcd.cursor + 1) % 32;
+          }
+        }
+        this.lcd.prevEn = en;
+      }
+
+      /* ---------------- EXECUTION STEP ---------------- */
+      resolveOperand(tok) {
+        const reg = this.parseRegister(tok);
+        if (reg !== -1) return this.regs[reg] >>> 0;
+        return this.parseImmediate(tok) >>> 0;
+      }
+
+      resolveMemAddress(opStr) {
+        // Supports [Rn], [Rn, #imm], [Rn, Rm]
+        const m = opStr.match(/^\[(.*)\]$/);
+        if (!m) throw new Error(`Invalid memory operand: ${opStr}`);
+        const parts = m[1].split(',').map(s => s.trim());
+        const baseReg = this.parseRegister(parts[0]);
+        if (baseReg === -1) throw new Error(`Invalid base register: ${parts[0]}`);
+        let addr = this.regs[baseReg] >>> 0;
+        if (parts.length > 1) {
+          const off = this.resolveOperand(parts[1]);
+          addr = (addr + off) >>> 0;
+        }
+        return addr;
+      }
+
+      updateNZ(val) {
+        this.cpsr.N = (val & 0x80000000) !== 0 ? 1 : 0;
+        this.cpsr.Z = (val >>> 0) === 0 ? 1 : 0;
+      }
+
+      step() {
+        if (this.halted) return false;
+        const idx = this.regs[15] >>> 2;
+        if (idx < 0 || idx >= this.instructions.length) {
+          this.halted = true;
+          return false;
+        }
+
+        const inst = this.instructions[idx];
+        const nextPC = (this.regs[15] + 4) >>> 0;
+        let branched = false;
+
+        const { op, ops, setFlags } = inst;
+
+        switch (op) {
+          case 'NOP': break;
+          case 'HALT':
+          case 'SWI':
+            this.halted = true;
+            return false;
+
+          case 'MOV': {
+            const rd = this.parseRegister(ops[0]);
+            const v = this.resolveOperand(ops[1]);
+            this.regs[rd] = v;
+            if (setFlags) this.updateNZ(v);
+            break;
+          }
+          case 'MVN': {
+            const rd = this.parseRegister(ops[0]);
+            const v = (~this.resolveOperand(ops[1])) >>> 0;
+            this.regs[rd] = v;
+            if (setFlags) this.updateNZ(v);
+            break;
+          }
+          case 'ADD': {
+            const rd = this.parseRegister(ops[0]);
+            const a = this.resolveOperand(ops[1]);
+            const b = this.resolveOperand(ops[2]);
+            const res = (a + b) >>> 0;
+            this.regs[rd] = res;
+            if (setFlags) this.updateNZ(res);
+            break;
+          }
+          case 'SUB': {
+            const rd = this.parseRegister(ops[0]);
+            const a = this.resolveOperand(ops[1]);
+            const b = this.resolveOperand(ops[2]);
+            const res = (a - b) >>> 0;
+            this.regs[rd] = res;
+            if (setFlags) this.updateNZ(res);
+            break;
+          }
+          case 'MUL': {
+            const rd = this.parseRegister(ops[0]);
+            const a = this.resolveOperand(ops[1]);
+            const b = this.resolveOperand(ops[2]);
+            const res = Math.imul(a, b) >>> 0;
+            this.regs[rd] = res;
+            if (setFlags) this.updateNZ(res);
+            break;
+          }
+          case 'AND': {
+            const rd = this.parseRegister(ops[0]);
+            const res = (this.resolveOperand(ops[1]) & this.resolveOperand(ops[2])) >>> 0;
+            this.regs[rd] = res;
+            if (setFlags) this.updateNZ(res);
+            break;
+          }
+          case 'ORR': {
+            const rd = this.parseRegister(ops[0]);
+            const res = (this.resolveOperand(ops[1]) | this.resolveOperand(ops[2])) >>> 0;
+            this.regs[rd] = res;
+            if (setFlags) this.updateNZ(res);
+            break;
+          }
+          case 'EOR': {
+            const rd = this.parseRegister(ops[0]);
+            const res = (this.resolveOperand(ops[1]) ^ this.resolveOperand(ops[2])) >>> 0;
+            this.regs[rd] = res;
+            if (setFlags) this.updateNZ(res);
+            break;
+          }
+          case 'LSL': {
+            const rd = this.parseRegister(ops[0]);
+            const v = this.resolveOperand(ops[1]);
+            const sh = this.resolveOperand(ops[2]) & 31;
+            const res = (v << sh) >>> 0;
+            this.regs[rd] = res;
+            if (setFlags) this.updateNZ(res);
+            break;
+          }
+          case 'LSR': {
+            const rd = this.parseRegister(ops[0]);
+            const v = this.resolveOperand(ops[1]);
+            const sh = this.resolveOperand(ops[2]) & 31;
+            const res = (v >>> sh) >>> 0;
+            this.regs[rd] = res;
+            if (setFlags) this.updateNZ(res);
+            break;
+          }
+          case 'CMP': {
+            const a = this.resolveOperand(ops[0]);
+            const b = this.resolveOperand(ops[1]);
+            const res = (a - b) >>> 0;
+            this.cpsr.N = (res & 0x80000000) !== 0 ? 1 : 0;
+            this.cpsr.Z = res === 0 ? 1 : 0;
+            this.cpsr.C = (a >>> 0) >= (b >>> 0) ? 1 : 0;
+            this.cpsr.V = (((a ^ b) & (a ^ res)) & 0x80000000) !== 0 ? 1 : 0;
+            break;
+          }
+          case 'B':
+          case 'BEQ':
+          case 'BNE':
+          case 'BGT':
+          case 'BLT':
+          case 'BGE':
+          case 'BLE':
+          case 'BL': {
+            const { N, Z, V } = this.cpsr;
+            let take = false;
+            if (op === 'B' || op === 'BL') take = true;
+            else if (op === 'BEQ') take = Z === 1;
+            else if (op === 'BNE') take = Z === 0;
+            else if (op === 'BGT') take = Z === 0 && N === V;
+            else if (op === 'BLT') take = N !== V;
+            else if (op === 'BGE') take = N === V;
+            else if (op === 'BLE') take = Z === 1 || N !== V;
+
+            if (take) {
+              if (op === 'BL') this.regs[14] = nextPC;
+              this.regs[15] = this.parseImmediate(ops[0]);
+              branched = true;
+            }
+            break;
+          }
+          case 'BX': {
+            const rm = this.parseRegister(ops[0]);
+            this.regs[15] = this.regs[rm] >>> 0;
+            branched = true;
+            break;
+          }
+          case 'LDR': {
+            const rd = this.parseRegister(ops[0]);
+            if (ops[1].startsWith('=')) {
+              this.regs[rd] = this.parseImmediate(ops[1]);
+            } else {
+              const addr = this.resolveMemAddress(ops[1]);
+              this.regs[rd] = this.readMem32(addr);
+            }
+            break;
+          }
+          case 'STR': {
+            const rd = this.parseRegister(ops[0]);
+            const addr = this.resolveMemAddress(ops[1]);
+            this.writeMem32(addr, this.regs[rd]);
+            break;
+          }
+        }
+
+        if (!branched) this.regs[15] = nextPC;
+        this.cycles++;
+        return true;
+      }
+    }
+
+    /* =========================================================================
+       3. UI CONTROLLER & HARDWARE RENDERER
+       ========================================================================= */
+    const emu = new ARM7Emulator();
+    let isRunning = false;
+    let execFreq = 120; // Hz
+    let lastFrameTime = 0;
+    let cycleAccumulator = 0;
+    let dcRotorAngle = 0;
+
+    // DOM References
+    const codeEditor = document.getElementById('codeEditor');
+    const tracePane = document.getElementById('tracePane');
+    const editorPane = document.getElementById('editorPane');
+    const asmErrorBox = document.getElementById('asmErrorBox');
+    const asmInfo = document.getElementById('asmInfo');
+    const presetSelect = document.getElementById('presetSelect');
+    const speedSlider = document.getElementById('speedSlider');
+    const speedLabel = document.getElementById('speedLabel');
+    const cpuStatusBadge = document.getElementById('cpuStatusBadge');
+    const cycleCount = document.getElementById('cycleCount');
+    const runIcon = document.getElementById('runIcon');
+    const runLabel = document.getElementById('runLabel');
+    const uartOutput = document.getElementById('uartOutput');
+    const uartInput = document.getElementById('uartInput');
+    const dacCanvas = document.getElementById('dacCanvas');
+    const dacCtx = dacCanvas.getContext('2d');
+
+    function hex32(v) {
+      return '0x' + (v >>> 0).toString(16).toUpperCase().padStart(8, '0');
+    }
+
+    function showToast(msg, type = 'info') {
+      const bar = document.getElementById('toastBar');
+      bar.textContent = msg;
+      bar.className = 'fixed bottom-4 right-4 z-50 px-4 py-2.5 rounded-lg text-xs font-medium shadow-xl border transition-all ';
+      if (type === 'error') bar.className += 'bg-red-950/95 text-red-200 border-red-500/50';
+      else if (type === 'success') bar.className += 'bg-emerald-950/95 text-emerald-200 border-emerald-500/50';
+      else bar.className += 'bg-slate-900/95 text-cyan-200 border-cyan-500/40';
+      clearTimeout(bar._t);
+      bar._t = setTimeout(() => bar.classList.add('hidden'), 2600);
+    }
+
+    /* ---------------- BUILD STATIC UI GRIDS ---------------- */
+    function initStaticUI() {
+      // 1. CPU Registers R0-R15
+      const regNames = ['R0','R1','R2','R3','R4','R5','R6','R7','R8','R9','R10','R11','R12','SP','LR','PC'];
+      const regGrid = document.getElementById('regGrid');
+      regGrid.innerHTML = regNames.map((name, i) => `
+        <div class="bg-[#0b101b] border border-eda-border/80 rounded px-2 py-1 flex justify-between items-center">
+          <span class="text-slate-400 font-semibold">${name}</span>
+          <span id="reg-${i}" class="text-cyan-300">0x00000000</span>
+        </div>
+      `).join('');
+
+      // 2. MMIO Monitor
+      const mmios = [
+        ['IO0PIN', 'mmio-io0pin'], ['IO0DIR', 'mmio-io0dir'],
+        ['IO1PIN', 'mmio-io1pin'], ['IO1DIR', 'mmio-io1dir'],
+        ['AD0GDR', 'mmio-ad0gdr'], ['DACR', 'mmio-dacr'],
+      ];
+      document.getElementById('mmioGrid').innerHTML = mmios.map(([label, id]) => `
+        <div class="bg-[#0b101b] border border-eda-border/80 rounded px-2 py-1 flex justify-between items-center">
+          <span class="text-slate-400">${label}</span>
+          <span id="${id}" class="text-emerald-300">0x00000000</span>
+        </div>
+      `).join('');
+
+      // 3. 8x LEDs (P0.7 down to P0.0)
+      const ledContainer = document.getElementById('ledContainer');
+      ledContainer.innerHTML = '';
+      for (let i = 7; i >= 0; i--) {
+        ledContainer.innerHTML += `
+          <div class="flex flex-col items-center gap-1">
+            <div id="led-${i}" class="w-7 h-7 rounded-full border-2 led-off transition-all duration-75"></div>
+            <span class="text-[10px] font-mono text-slate-400">P0.${i}</span>
+          </div>
+        `;
+      }
+
+      // 4. 4x4 Matrix Keypad
+      const keys = [
+        ['1','2','3','A'],
+        ['4','5','6','B'],
+        ['7','8','9','C'],
+        ['*','0','#','D']
+      ];
+      const keypadGrid = document.getElementById('keypadGrid');
+      keypadGrid.innerHTML = '';
+      keys.forEach((row, r) => {
+        row.forEach((label, c) => {
+          const btn = document.createElement('button');
+          btn.textContent = label;
+          btn.className = 'py-2 rounded-lg bg-slate-800 hover:bg-slate-700 active:bg-amber-500 active:text-slate-950 border border-slate-600 font-mono text-xs font-bold text-slate-100 transition select-none';
+          const press = (e) => {
+            e.preventDefault();
+            emu.keypadPressed = { r, c, label };
+            document.getElementById('keypadActive').textContent = label;
+            btn.classList.add('bg-amber-500', 'text-slate-950', 'border-amber-300');
+          };
+          const release = () => {
+            // Keep key latched for 120ms on quick clicks so slower scan loops catch it
+            setTimeout(() => {
+              if (emu.keypadPressed && emu.keypadPressed.r === r && emu.keypadPressed.c === c) {
+                emu.keypadPressed = null;
+                document.getElementById('keypadActive').textContent = 'NONE';
+              }
+              btn.classList.remove('bg-amber-500', 'text-slate-950', 'border-amber-300');
+            }, 120);
+          };
+          btn.addEventListener('mousedown', press);
+          btn.addEventListener('mouseup', release);
+          btn.addEventListener('mouseleave', release);
+          btn.addEventListener('touchstart', press, { passive: false });
+          btn.addEventListener('touchend', release);
+          keypadGrid.appendChild(btn);
+        });
+      });
+    }
+
+    /* ---------------- TRACE VIEW ---------------- */
+    function renderTraceView() {
+      tracePane.innerHTML = emu.instructions.map((inst, i) => `
+        <div id="trace-${i}" class="px-2 py-0.5 rounded flex items-center gap-3 text-slate-300">
+          <span class="text-slate-500 w-16">${hex32(inst.addr)}</span>
+          <span class="text-cyan-200">${inst.text.replace(/</g, '&lt;')}</span>
+        </div>
+      `).join('');
+    }
+
+    /* ---------------- DAC OSCILLOSCOPE CANVAS ---------------- */
+    function resizeDacCanvas() {
+      const rect = dacCanvas.parentElement.getBoundingClientRect();
+      dacCanvas.width = Math.max(100, Math.floor(rect.width));
+      dacCanvas.height = Math.max(60, Math.floor(rect.height));
+      drawDacScope();
+    }
+
+    function drawDacScope() {
+      const w = dacCanvas.width;
+      const h = dacCanvas.height;
+      dacCtx.fillStyle = '#070b12';
+      dacCtx.fillRect(0, 0, w, h);
+
+      // Grid lines
+      dacCtx.strokeStyle = '#172338';
+      dacCtx.lineWidth = 1;
+      for (let i = 1; i < 4; i++) {
+        const y = (h / 4) * i;
+        dacCtx.beginPath(); dacCtx.moveTo(0, y); dacCtx.lineTo(w, y); dacCtx.stroke();
+      }
+      for (let i = 1; i < 6; i++) {
+        const x = (w / 6) * i;
+        dacCtx.beginPath(); dacCtx.moveTo(x, 0); dacCtx.lineTo(x, h); dacCtx.stroke();
+      }
+
+      // Waveform
+      const hist = emu.dacHistory;
+      dacCtx.strokeStyle = '#10b981';
+      dacCtx.lineWidth = 2;
+      dacCtx.beginPath();
+      for (let i = 0; i < hist.length; i++) {
+        const x = (i / (hist.length - 1)) * w;
+        const y = h - 6 - (hist[i] / 1023) * (h - 12);
+        if (i === 0) dacCtx.moveTo(x, y);
+        else dacCtx.lineTo(x, y);
+      }
+      dacCtx.stroke();
+    }
+
+    /* ---------------- UPDATE ALL UI FROM CPU STATE ---------------- */
+    function updateUI(dtSec = 0) {
+      // 1. CPU Registers & Flags
+      for (let i = 0; i < 16; i++) {
+        document.getElementById(`reg-${i}`).textContent = hex32(emu.regs[i]);
+      }
+      ['N', 'Z', 'C', 'V'].forEach(f => {
+        const el = document.getElementById(`flag${f}`);
+        const on = emu.cpsr[f] === 1;
+        el.textContent = `${f}:${emu.cpsr[f]}`;
+        el.className = on
+          ? 'px-1.5 py-0.5 rounded bg-cyan-900/80 text-cyan-200 border border-cyan-500/60 font-bold'
+          : 'px-1.5 py-0.5 rounded bg-slate-800 text-slate-500 border border-slate-700';
+      });
+      cycleCount.textContent = emu.cycles;
+
+      // Active PC highlight in trace pane
+      const pcIdx = emu.regs[15] >>> 2;
+      const prevPcEl = tracePane.querySelector('.pc-line');
+      if (prevPcEl) prevPcEl.classList.remove('pc-line');
+      const curPcEl = document.getElementById(`trace-${pcIdx}`);
+      if (curPcEl) curPcEl.classList.add('pc-line');
+
+      // 2. MMIO Monitor
+      document.getElementById('mmio-io0pin').textContent = hex32(emu.io0out & emu.io0dir);
+      document.getElementById('mmio-io0dir').textContent = hex32(emu.io0dir);
+      document.getElementById('mmio-io1pin').textContent = hex32(emu.getIO1Pin());
+      document.getElementById('mmio-io1dir').textContent = hex32(emu.io1dir);
+      document.getElementById('mmio-ad0gdr').textContent = hex32(emu.ad0gdr);
+      document.getElementById('mmio-dacr').textContent = hex32(emu.dacr);
+
+      // 3. LEDs (P0.0 - P0.7)
+      const ledByte = emu.io0out & 0xFF;
+      for (let i = 0; i < 8; i++) {
+        const el = document.getElementById(`led-${i}`);
+        const on = (ledByte & (1 << i)) !== 0;
+        el.classList.toggle('led-on', on);
+        el.classList.toggle('led-off', !on);
+      }
+      document.getElementById('ledHex').textContent = '0x' + ledByte.toString(16).toUpperCase().padStart(2, '0');
+      document.getElementById('ledBin').textContent = ledByte.toString(2).padStart(8, '0');
+
+      // 4. 7-Segment Display (P0.16 - P0.23)
+      const segByte = (emu.io0out >>> 16) & 0xFF;
+      const segNames = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'dp'];
+      segNames.forEach((name, bit) => {
+        const el = document.getElementById(`seg-${name}`);
+        const on = (segByte & (1 << bit)) !== 0;
+        el.setAttribute('class', on ? 'seg-on' : 'seg-off');
+      });
+      document.getElementById('segHex').textContent = '0x' + segByte.toString(16).toUpperCase().padStart(2, '0');
+
+      // 5. DC Motor (P0.8=IN1, P0.9=IN2, P0.10=EN)
+      const in1 = (emu.io0out >>> 8) & 1;
+      const in2 = (emu.io0out >>> 9) & 1;
+      const en = (emu.io0out >>> 10) & 1;
+      document.getElementById('dcIn1').textContent = in1;
+      document.getElementById('dcIn2').textContent = in2;
+      document.getElementById('dcEn').textContent = en;
+      const dcBadge = document.getElementById('dcStateBadge');
+      if (!en) {
+        dcBadge.textContent = 'STOPPED';
+        dcBadge.className = 'mt-1 px-2 py-0.5 rounded text-center font-bold bg-slate-800 text-slate-400 border border-slate-600';
+      } else if (in1 && !in2) {
+        dcBadge.textContent = 'CW ↻';
+        dcBadge.className = 'mt-1 px-2 py-0.5 rounded text-center font-bold bg-emerald-950 text-emerald-300 border border-emerald-500/50';
+        dcRotorAngle = (dcRotorAngle + 360 * dtSec) % 360;
+      } else if (!in1 && in2) {
+        dcBadge.textContent = 'CCW ↺';
+        dcBadge.className = 'mt-1 px-2 py-0.5 rounded text-center font-bold bg-cyan-950 text-cyan-300 border border-cyan-500/50';
+        dcRotorAngle = (dcRotorAngle - 360 * dtSec + 360) % 360;
+      } else {
+        dcBadge.textContent = 'BRAKE';
+        dcBadge.className = 'mt-1 px-2 py-0.5 rounded text-center font-bold bg-amber-950 text-amber-300 border border-amber-500/50';
+      }
+      document.getElementById('dcRotor').setAttribute('transform', `rotate(${dcRotorAngle.toFixed(1)} 50 50)`);
+
+      // 6. Stepper Motor (P0.12 - P0.15)
+      const coils = (emu.io0out >>> 12) & 0x0F;
+      ['A', 'B', 'C', 'D'].forEach((name, bit) => {
+        const on = (coils & (1 << bit)) !== 0;
+        const cEl = document.getElementById(`coil${name}`);
+        cEl.className = `w-5 h-5 rounded flex items-center justify-center text-[10px] font-bold ${on ? 'coil-on text-slate-950' : 'coil-off text-slate-400'}`;
+        document.getElementById(`stator${name}`).setAttribute('fill', on ? '#06b6d4' : '#334155');
+      });
+      document.getElementById('stepperRotor').setAttribute('transform', `rotate(${emu.stepper.angle} 50 50)`);
+      document.getElementById('stepperAngle').textContent = `${(((emu.stepper.angle % 360) + 360) % 360).toFixed(1)}°`;
+      document.getElementById('stepperSteps').textContent = emu.stepper.steps;
+
+      // 7. 16x2 LCD
+      document.getElementById('lcdLine0').textContent = emu.lcd.lines[0];
+      document.getElementById('lcdLine1').textContent = emu.lcd.lines[1];
+      document.getElementById('lcdRs').textContent = (emu.io1out >>> 24) & 1;
+      document.getElementById('lcdEn').textContent = (emu.io1out >>> 25) & 1;
+      document.getElementById('lcdData').textContent = '0x' + ((emu.io0out >>> 24) & 0xFF).toString(16).toUpperCase().padStart(2, '0');
+      document.getElementById('lcdCursor').textContent = `(${emu.lcd.cursor < 16 ? 0 : 1},${emu.lcd.cursor % 16})`;
+
+      // 8. ADC
+      document.getElementById('adcGdr').textContent = hex32(emu.ad0gdr);
+
+      // 9. DAC
+      const dacVal = (emu.dacr >>> 6) & 0x3FF;
+      document.getElementById('dacVal').textContent = dacVal;
+      document.getElementById('dacVolt').textContent = ((dacVal / 1023) * 3.3).toFixed(2) + ' V';
+      drawDacScope();
+    }
+
+    /* ---------------- EXECUTION LOOP ---------------- */
+    function setRunning(state) {
+      isRunning = state;
+      runIcon.textContent = isRunning ? '⏸' : '▶';
+      runLabel.textContent = isRunning ? 'Pause' : 'Run';
+      cpuStatusBadge.textContent = isRunning ? 'RUNNING' : (emu.halted ? 'HALTED' : 'PAUSED');
+      cpuStatusBadge.className = isRunning
+        ? 'px-2 py-0.5 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-500/50 text-[11px]'
+        : (emu.halted
+          ? 'px-2 py-0.5 rounded-full bg-amber-950 text-amber-300 border border-amber-500/50 text-[11px]'
+          : 'px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-600 text-[11px]');
+    }
+
+    function mainLoop(timestamp) {
+      if (!lastFrameTime) lastFrameTime = timestamp;
+      const dtSec = Math.min(0.05, (timestamp - lastFrameTime) / 1000);
+      lastFrameTime = timestamp;
+
+      if (isRunning && !emu.halted) {
+        cycleAccumulator += execFreq * dtSec;
+        const stepsToRun = Math.min(200, Math.floor(cycleAccumulator));
+        cycleAccumulator -= stepsToRun;
+
+        for (let i = 0; i < stepsToRun; i++) {
+          if (!emu.step()) {
+            setRunning(false);
+            showToast('CPU Halted (HALT / End of program)', 'info');
+            break;
+          }
+        }
+      }
+
+      updateUI(dtSec);
+      requestAnimationFrame(mainLoop);
+    }
+
+    /* ---------------- EVENT HANDLERS ---------------- */
+    function assembleCurrentCode() {
+      setRunning(false);
+      uartOutput.textContent = '';
+      const res = emu.assemble(codeEditor.value);
+      if (res.ok) {
+        asmErrorBox.classList.add('hidden');
+        asmInfo.textContent = `${res.count} instructions`;
+        renderTraceView();
+        updateUI(0);
+        showToast(`Assembled ${res.count} ARM7 instructions successfully`, 'success');
+      } else {
+        asmErrorBox.textContent = res.errors.join('\n');
+        asmErrorBox.classList.remove('hidden');
+        showToast('Assembly failed — check syntax errors', 'error');
+      }
+      return res.ok;
+    }
+
+    document.getElementById('btnAssemble').addEventListener('click', assembleCurrentCode);
+
+    document.getElementById('btnRun').addEventListener('click', () => {
+      if (emu.instructions.length === 0) {
+        if (!assembleCurrentCode()) return;
+      }
+      if (emu.halted) emu.resetCPU();
+      setRunning(!isRunning);
+    });
+
+    document.getElementById('btnStep').addEventListener('click', () => {
+      setRunning(false);
+      if (emu.instructions.length === 0) {
+        if (!assembleCurrentCode()) return;
+      }
+      emu.step();
+      updateUI(0.03);
+    });
+
+    document.getElementById('btnReset').addEventListener('click', () => {
+      setRunning(false);
+      emu.resetCPU();
+      uartOutput.textContent = '';
+      updateUI(0);
+      showToast('CPU & Peripherals Reset', 'info');
+    });
+
+    speedSlider.addEventListener('input', (e) => {
+      execFreq = parseInt(e.target.value, 10);
+      speedLabel.textContent = `${execFreq} Hz`;
+    });
+
+    presetSelect.addEventListener('change', (e) => {
+      codeEditor.value = PRESETS[e.target.value];
+      assembleCurrentCode();
+    });
+
+    // Editor / Trace Tabs
+    const tabEdit = document.getElementById('tabEdit');
+    const tabTrace = document.getElementById('tabTrace');
+    tabEdit.addEventListener('click', () => {
+      editorPane.classList.remove('hidden');
+      tracePane.classList.add('hidden');
+      tabEdit.className = 'px-2.5 py-0.5 rounded text-[11px] font-medium bg-cyan-600 text-white transition';
+      tabTrace.className = 'px-2.5 py-0.5 rounded text-[11px] font-medium text-slate-400 hover:text-white transition';
+    });
+    tabTrace.addEventListener('click', () => {
+      editorPane.classList.add('hidden');
+      tracePane.classList.remove('hidden');
+      tabTrace.className = 'px-2.5 py-0.5 rounded text-[11px] font-medium bg-cyan-600 text-white transition';
+      tabEdit.className = 'px-2.5 py-0.5 rounded text-[11px] font-medium text-slate-400 hover:text-white transition';
+    });
+
+    // ADC Potentiometer Slider
+    document.getElementById('adcSlider').addEventListener('input', (e) => {
+      const val = parseInt(e.target.value, 10);
+      emu.adcAnalogValue = val;
+      document.getElementById('adcVal').textContent = val;
+      document.getElementById('adcVolt').textContent = ((val / 1023) * 3.3).toFixed(2) + ' V';
+    });
+
+    // UART0 TX & RX
+    emu.onUartTx = (ch) => {
+      uartOutput.textContent += ch;
+      if (uartOutput.textContent.length > 4000) {
+        uartOutput.textContent = uartOutput.textContent.slice(-3000);
+      }
+      uartOutput.scrollTop = uartOutput.scrollHeight;
+    };
+
+    function sendUartInput() {
+      const text = uartInput.value;
+      if (!text) return;
+      for (let i = 0; i < text.length; i++) {
+        emu.uartRxFifo.push(text.charCodeAt(i) & 0xFF);
+      }
+      uartInput.value = '';
+    }
+    document.getElementById('btnUartSend').addEventListener('click', sendUartInput);
+    uartInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') sendUartInput();
+    });
+    document.getElementById('btnClearUart').addEventListener('click', () => {
+      uartOutput.textContent = '';
+    });
+
+    // Pinout Modal
+    const pinoutModal = document.getElementById('pinoutModal');
+    document.getElementById('btnPinout').addEventListener('click', () => pinoutModal.classList.remove('hidden'));
+    document.getElementById('btnClosePinout').addEventListener('click', () => pinoutModal.classList.add('hidden'));
+    pinoutModal.addEventListener('click', (e) => {
+      if (e.target === pinoutModal) pinoutModal.classList.add('hidden');
+    });
+
+    window.addEventListener('resize', resizeDacCanvas);
+
+    // Boot
+    window.onload = () => {
+      initStaticUI();
+      codeEditor.value = PRESETS.led_chaser;
+      assembleCurrentCode();
+      resizeDacCanvas();
+      requestAnimationFrame(mainLoop);
+    };
+  </script>
+</body>
+</html>
